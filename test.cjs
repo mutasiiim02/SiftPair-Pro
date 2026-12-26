@@ -1,0 +1,53 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm')
+const {parse,duplicates,rank,verdict,agreement,csv,csvRows}=require('./engine.js')
+assert.equal(parse('Title,Abstract\n"Test, one","Line 1\nLine 2"')[0].abstract,'Line 1\nLine 2')
+assert.equal(parse('TY  - JOUR\nTI  - Title\nAU  - A\nAU  - B\nER  -')[0].authors,'A; B')
+assert.equal(parse('PMID- 123\nTI  - Study\nAB  - This\n      continues')[0].abstract,'This continues')
+assert.equal(parse('%0 Journal Article\n%T Title')[0].title,'Title')
+assert.equal(parse('@article{test,title={Nested {words}},year={2020}}')[0].title,'Nested words')
+assert.equal(duplicates(parse('Title,DOI\nA,https://doi.org/10.1/AB\nB,10.1/ab')).length,1)
+assert.equal(duplicates(parse('Title\nA study of cardiac failure in adult patients with diabetes\nA study of cardiac failure in adult patients with diabetes mellitus')).length,1)
+assert.throws(()=>parse('Authors\nA'))
+assert.equal(csvRows(csv([['Test'],['=1+1']]))[1][0],"'=1+1")
+let rows=Array.from({length:8},(_,i)=>({id:i,title:i%2?'pediatric children':'adult shock',ta:i<6?{a:i%2?'Exclude':'Include'}:{}}))
+let before=JSON.stringify(rows),result=rank(rows,'')
+assert(result.trained&&result.scores.get(6)>result.scores.get(7))
+assert.equal(JSON.stringify(rows),before)
+assert.equal(agreement([{ta:{a:'Include',b:'Include'}},{ta:{a:'Exclude',b:'Exclude'}}],'ta'),'1.00')
+const els={},el=s=>els[s]??={value:'',classList:{toggle(){}}}
+let context=vm.createContext({assert,console,crypto,structuredClone,document:{querySelector:el},window:{scrollTo(){}},location:{origin:'test'}})
+vm.runInContext(fs.readFileSync('engine.js','utf8')+'\n'+fs.readFileSync('app.js','utf8').split('start().catch')[0],context)
+vm.runInContext(String.raw`
+persist=()=>{}
+p=sample()
+go('ta')
+assert($('#app').innerHTML.includes('crystalloid'))
+assert.equal(duplicates(p.rows).length,1)
+p.rows[8].removed=true
+const blank=pack('ta',true)
+assert(!JSON.stringify(blank).includes('exampleVotes'))
+assert(!JSON.stringify(blank).includes('Mutasim'))
+$('#reason').value='Choose reason'
+assert.throws(()=>vote('Exclude'))
+for(let i=0;i<8;i++)vote('Include')
+const ballot=pack('ta',false)
+assert.throws(()=>compare('ta',ballot))
+ballot.name='B';ballot.rows[1].a='Exclude';ballot.rows[1].reason='Wrong population'
+compare('ta',ballot)
+assert.equal(verdict(p.rows[1],'ta'),'Conflict')
+$('#reason').value='Wrong population'
+vote('Exclude')
+assert.equal(p.rows[1].ta.a,'Include')
+assert.equal(stageRows('ft').length,7)
+go('ft');vote('Include');go('extract')
+assert($('#app').innerHTML.includes('Effect estimate'))
+for(const t of Object.keys(tabs))go(t)
+assert(!highlighted('<script>').includes('<script>'))
+let answer
+download=(n,d)=>answer=d
+exportData('csv')
+assert.equal(csvRows(answer).length,10)
+exportData('ris')
+assert.equal(parse(answer).length,1)
+`,context)
+console.log('Imports, matching, ranking, paired review, rendering and exports passed.')
